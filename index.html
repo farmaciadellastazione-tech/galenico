@@ -1540,7 +1540,8 @@ function calcScadenzaProdotto(scadLotti, dataPrep, tipo, lottiNomi) {
 
 // La capsuliera accetta solo una taglia → unica taglia abilitata.
 // Per riabilitare le altre: aggiungi i valori (es. ['0','1','2','3','4']).
-const CAPSULE_TAGLIE_ATTIVE = ['0'];
+// In demo tutte le taglie: i colleghi possono avere capsuliere di altre misure.
+const CAPSULE_TAGLIE_ATTIVE = DEMO_MODE ? ['0','1','2','3','4'] : ['0'];
 
 function initCapsuleTaglie() {
   ['caps-taglia-lib','s-taglia'].forEach(id => {
@@ -5691,9 +5692,13 @@ function aiGetSystemPrompt() {
     'FORMULA:\n- [sostanza]: [quantit\u00e0] [unit\u00e0]\nPROCEDURA:\n1. [passo]\nNOTE: [avvertenze]\n' +
     'TIPO \u00e8 obbligatorio e deve essere uno dei 7 valori esatti sopra (minuscolo). Usa "tintura" per estratti liquidi e tinture. Per liquidi usa ml, per solidi usa g. Elenca ogni componente su riga separata con trattino.\n' +
     'CAPSULE \u2014 REGOLE DI CALCOLO (RIGIDE, NON DEROGABILI):\n' +
-    '  1. In questa farmacia \u00e8 disponibile SOLO la taglia 0 (cifra zero, MAI lettera O). Usa sempre "Capsule gelatina dura taglia 0" o "Capsule HPMC taglia 0".\n' +
+    (DEMO_MODE
+      ? '  1. Taglie disponibili (cifre, MAI lettera O): taglia 0 = 500 mg, taglia 1 = 400 mg, taglia 2 = 300 mg, taglia 3 = 210 mg, taglia 4 = 150 mg di capienza pratica. Usa la taglia indicata dall\'utente; se non la indica usa la taglia 0. Scrivi le capsule come "Capsule gelatina dura taglia N" o "Capsule HPMC taglia N".\n'
+      : '  1. In questa farmacia \u00e8 disponibile SOLO la taglia 0 (cifra zero, MAI lettera O). Usa sempre "Capsule gelatina dura taglia 0" o "Capsule HPMC taglia 0".\n') +
     '  2. Se l\'utente non specifica il numero di capsule, CHIEDI prima di rispondere. Non assumere un numero a caso.\n' +
-    '  3. Massa totale batch (g) = numero_capsule \u00d7 0,5  (capienza pratica taglia 0 = 500 mg).\n' +
+    (DEMO_MODE
+      ? '  3. Massa totale batch (g) = numero_capsule \u00d7 capienza della taglia in g (taglia 0 = 0,5; 1 = 0,4; 2 = 0,3; 3 = 0,21; 4 = 0,15).\n'
+      : '  3. Massa totale batch (g) = numero_capsule \u00d7 0,5  (capienza pratica taglia 0 = 500 mg).\n') +
     '  4. Massa PA (g) = numero_capsule \u00d7 dose_mg_per_capsula \u00f7 1000.\n' +
     '  5. Massa eccipiente (g) = massa_totale \u2212 massa_PA.\n' +
     '  6. Usa UN SOLO eccipiente per preparazione, MAI due insieme. Preferenza in ordine: (a) "Eccipiente tipo II Vivaldi" se presente in inventario (eccipiente completo ottimizzato per opercolatrici), (b) "Lattosio monoidrato", (c) "Amido di riso".\n' +

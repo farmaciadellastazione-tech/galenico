@@ -454,3 +454,45 @@ describe('Demo: esempio e benvenuto', () => {
     expect((await boot('?demo=1', { ls })).byId('demo-benvenuto').style.display).toBe('none');
   });
 });
+
+// Taglia capsula: la capsuliera della farmacia accetta solo la taglia 0, quindi
+// nella versione reale il menu ha solo la 0 ed è bloccato. In demo i colleghi
+// possono avere altre capsuliere: tutte le taglie 0–4, menu modificabile.
+describe('Taglie capsula', () => {
+  function selectFinto(H, id) {
+    const sel = H.byId(id);
+    const opts = ['0', '1', '2', '3', '4'].map(v => ({ value: v, remove() { const i = opts.indexOf(this); if (i >= 0) opts.splice(i, 1); } }));
+    sel.options = opts;
+    sel.disabledAttr = false;
+    sel.setAttribute = (k) => { if (k === 'disabled') sel.disabledAttr = true; };
+    sel.removeAttribute = (k) => { if (k === 'disabled') sel.disabledAttr = false; };
+    return sel;
+  }
+
+  it('produzione: solo taglia 0, menu bloccato', async () => {
+    const H = await boot('');
+    const sel = selectFinto(H, 'caps-taglia-lib');
+    H.eval('initCapsuleTaglie()');
+    expect(sel.options.map(o => o.value)).toEqual(['0']);
+    expect(sel.disabledAttr).toBe(true);
+  });
+
+  it('demo: taglie 0–4, menu modificabile, parte dalla 0', async () => {
+    const H = await boot('?demo=1');
+    ['caps-taglia-lib', 's-taglia'].forEach(id => {
+      const sel = selectFinto(H, id);
+      H.eval('initCapsuleTaglie()');
+      expect(sel.options.map(o => o.value)).toEqual(['0', '1', '2', '3', '4']);
+      expect(sel.disabledAttr).toBe(false);
+      expect(sel.value).toBe('0');
+    });
+  });
+
+  it('AI: produzione dice solo taglia 0, demo elenca le taglie 0–4', async () => {
+    const prod = (await boot('')).eval('aiGetSystemPrompt()');
+    expect(prod).toContain('SOLO la taglia 0');
+    const demo = (await boot('?demo=1')).eval('aiGetSystemPrompt()');
+    expect(demo).not.toContain('SOLO la taglia 0');
+    expect(demo).toMatch(/taglia 4/);
+  });
+});
