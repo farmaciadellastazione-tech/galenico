@@ -58,3 +58,23 @@ describe('Lotti scaduti / in scadenza', () => {
     expect(A.ctx.invTrovaPerPrezzo('Olio di ricino', inv, 'VEC').prezzo).toBe(0.02);
   });
 });
+
+describe('Avvisi scadenze dell\'Inventario', () => {
+  let A;
+  beforeAll(() => { A = buildApp(); });
+
+  it('un lotto chiuso non compare fra SCADUTI né fra in scadenza', () => {
+    A.setInv([ { nome: 'Olio di ricino', lottoInt: 'VEC', scad: '2026-08', dataCh: '2026-08-20' },
+               { nome: 'Olio di mandorle', lottoInt: 'M1', scad: '2026-10', dataCh: '2026-08-20' } ]);
+    A.ctx.invRender();
+    const html = A.byId('inv-alerts').innerHTML;
+    expect(html).not.toContain('Olio di ricino');
+    expect(html).not.toContain('Olio di mandorle');
+  });
+
+  it('un lotto aperto (es. sostanza obbligatoria) scaduto resta negli avvisi', () => {
+    A.setInv([ { nome: 'Carbone attivo', lottoInt: 'C1', scad: '2026-08' } ]);
+    A.ctx.invRender();
+    expect(A.byId('inv-alerts').innerHTML).toMatch(/SCADUTI:.*Carbone attivo/);
+  });
+});

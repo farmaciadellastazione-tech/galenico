@@ -5433,8 +5433,10 @@ function invRender() {
   const alerts = document.getElementById('inv-alerts');
   const lista  = document.getElementById('inv-lista');
   const allItems = invLoadMerged();
-  const scaduti = allItems.filter(i => i.scad && new Date(i.scad+'-01') < oggi);
-  const inScad  = allItems.filter(i => { if(!i.scad) return false; const d=new Date(i.scad+'-01'); return d>=oggi && d<tra60; });
+  // Avvisi solo per i lotti aperti: un lotto chiuso è già stato accantonato.
+  const aperti  = allItems.filter(i => !i.dataCh);
+  const scaduti = aperti.filter(i => statoScadenzaLotto(i.scad) === 'scaduto');
+  const inScad  = aperti.filter(i => statoScadenzaLotto(i.scad) === 'in-scadenza');
   let aHtml = '';
   if (scaduti.length) aHtml += `<div class="alert-scad err">⚠ <strong>SCADUTI:</strong> ${scaduti.map(s=>s.nome).join(', ')}</div>`;
   if (inScad.length)  aHtml += `<div class="alert-scad warn">⚡ <strong>In scadenza entro 60gg:</strong> ${inScad.map(s=>s.nome+' ('+fmtMese(s.scad)+')').join(', ')}</div>`;
