@@ -60,6 +60,9 @@ export function buildApp() {
   const lsMap = new Map();
   const ctx = {};
   ctx.globalThis = ctx; ctx.window = ctx; ctx.self = ctx;
+  // "Oggi" fisso per la logica delle scadenze dei lotti (statoScadenzaLotto):
+  // i test non dipendono dal giorno in cui girano.
+  ctx.__OGGI_SCADENZE__ = '2026-09-01';
   ctx.document = {
     getElementById: byId, querySelector(){ return null; }, querySelectorAll(){ return []; },
     createElement(t){ return makeEl('_'+t); }, createElementNS(ns,t){ return makeEl('_'+t); },

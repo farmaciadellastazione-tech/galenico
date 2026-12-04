@@ -642,10 +642,33 @@ function invLottiPerRiga(nome, inv) {
   return voci.length && new Set(voci.map(x => x.sostanza)).size === 1 ? voci.map(x => x.s) : [];
 }
 
-// Lotti ancora aperti (senza data di chiusura); se sono tutti chiusi, tutti.
+// Scadenze dei lotti. Un lotto scaduto o in scadenza (entro GIORNI_IN_SCADENZA,
+// come il riquadro dell'Inventario) non si usa nelle preparazioni: il preparato
+// scadrebbe troppo presto (decisione dell'utente, 2026-12-04). Stessa convenzione
+// del riquadro: scad 'YYYY-MM' confrontata col 1° di quel mese.
+// globalThis.__OGGI_SCADENZE__ ('YYYY-MM-DD') fissa "oggi" (solo per i test).
+const GIORNI_IN_SCADENZA = 60;
+function _oggiScadenze() {
+  const f = globalThis.__OGGI_SCADENZE__;
+  return f ? new Date(f + 'T00:00:00') : new Date();
+}
+// 'scaduto' | 'in-scadenza' | '' (buono o senza scadenza).
+function statoScadenzaLotto(scad, oggi) {
+  if (!scad) return '';
+  oggi = oggi || _oggiScadenze();
+  const d = new Date(scad + '-01');
+  if (isNaN(d)) return '';
+  if (d < oggi) return 'scaduto';
+  const lim = new Date(oggi); lim.setDate(lim.getDate() + GIORNI_IN_SCADENZA);
+  return d < lim ? 'in-scadenza' : '';
+}
+
+// Lotti utilizzabili: aperti (senza data di chiusura) e non scaduti/in scadenza;
+// se non ce ne sono, gli aperti; se sono tutti chiusi, tutti.
 function _lottiAperti(lotti) {
   const aperti = lotti.filter(s => !s.dataCh);
-  return aperti.length ? aperti : lotti;
+  const buoni = aperti.filter(s => !statoScadenzaLotto(s.scad));
+  return buoni.length ? buoni : (aperti.length ? aperti : lotti);
 }
 
 // True se la sostanza ha più lotti aperti con prezzi diversi: il prezzo dipende
@@ -871,6 +894,7 @@ const _exports = {
   isStupefacente, isDoping, getOpTecnologicheAuto,
   invFindBest, getHDaInventario, rigaHazardous, invGetPrezzo, trovaVoceAllegatoA, invTrovaPerPrezzo, vociAllegatoAPerRicerca,
   invLottiSostanza, invLottiPrezziDiversi, invVociPerRicerca, invLottiAperti: _lottiAperti, invLottiPerRiga,
+  GIORNI_IN_SCADENZA, statoScadenzaLotto,
   calcAllegatoB, calcAllegatoBVoce7, calcSupplementi, calcIvaTotale, calcCostoSpecialita,
 };
 Object.assign(globalThis, _exports);

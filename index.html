@@ -4570,7 +4570,8 @@ function _candidatiLotto(items) {
     lotto: c.lottoInt || c.lotto,
     scad: c.scad || '',
     nome: c.nome,
-    demo: isLottoDemo(c)
+    demo: isLottoDemo(c),
+    stato: statoScadenzaLotto(c.scad) // 'scaduto' | 'in-scadenza' | '': proposto, mai scelto da solo
   }));
 }
 
@@ -4586,14 +4587,17 @@ function popolaLottoSelect(fieldId, candidati) {
     opt.value = String(i);
     opt.dataset.lotto = c.lotto;
     opt.dataset.scad  = c.scad;
-    opt.textContent = (c.demo ? '[DEMO] ' : '') + (c.ripiego ? '≈ ' : '') + c.lotto + (c.scad ? ' (scad. '+c.scad+')' : '') + ' — ' + titleCase(c.nome);
+    const st = c.stato === 'scaduto' ? '⚠ SCADUTO ' : c.stato === 'in-scadenza' ? '⚡ IN SCADENZA ' : '';
+    opt.textContent = st + (c.demo ? '[DEMO] ' : '') + (c.ripiego ? '≈ ' : '') + c.lotto + (c.scad ? ' (scad. '+c.scad+')' : '') + ' — ' + titleCase(c.nome);
     sel.appendChild(opt);
   });
-  // Lotti per ripiego (nome più generico, segnati "≈"): proposti, mai scelti da soli.
-  if (candidati.length > 0 && !candidati[0].ripiego) {
-    sel.value = '0';
-    inp.value = candidati[0].lotto;
-    inp.dataset.scad = candidati[0].scad || '';
+  // Proposti ma mai scelti da soli: lotti per ripiego (nome più generico, "≈") e
+  // lotti scaduti o in scadenza (il preparato scadrebbe troppo presto).
+  const k = candidati.findIndex(c => !c.ripiego && !c.stato);
+  if (k >= 0) {
+    sel.value = String(k);
+    inp.value = candidati[k].lotto;
+    inp.dataset.scad = candidati[k].scad || '';
   } else {
     // nessun lotto scelto: niente lotto di una scheda precedente da stampare
     inp.value = '';
