@@ -1664,11 +1664,11 @@ function ordiniRender() {
   }
   container.innerHTML = list.map((o, i) => `
     <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)">
-      <span style="flex:1;font-size:13px;font-family:var(--mono)">${o.nome}</span>
-      <input type="text" value="${o.minOrd||''}" placeholder="q.tà minima"
+      <span style="flex:1;font-size:13px;font-family:var(--mono)">${escHtml(o.nome)}</span>
+      <input type="text" value="${escHtml(o.minOrd)}" placeholder="q.tà minima"
         style="width:90px;font-family:var(--mono);font-size:12px;padding:2px 6px;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--bg)"
         oninput="ordiniAggiornaNota(${i},'minOrd',this.value)">
-      <input type="text" value="${o.note||''}" placeholder="note"
+      <input type="text" value="${escHtml(o.note)}" placeholder="note"
         style="width:120px;font-family:var(--mono);font-size:12px;padding:2px 6px;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--bg)"
         oninput="ordiniAggiornaNota(${i},'note',this.value)">
       <button onclick="ordinaRimuovi(${i})" style="font-size:11px;padding:2px 8px;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--bg);cursor:pointer">✕</button>
@@ -1676,9 +1676,11 @@ function ordiniRender() {
   `).join('');
 }
 
+// Scrittura in note / q.tà minima: salva senza ridisegnare la lista, altrimenti
+// il campo viene sostituito a ogni lettera e il cursore si perde.
 function ordiniAggiornaNota(i, campo, val) {
   const list = ordiniLoad();
-  if (list[i]) { list[i][campo] = val; ordiniSave(list); }
+  if (list[i]) { list[i][campo] = val; localStorage.setItem(ORDINI_KEY, JSON.stringify(list)); }
 }
 
 function ordinaEmail() {
