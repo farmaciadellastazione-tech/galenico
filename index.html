@@ -413,6 +413,14 @@
     main { padding: 1.5rem 1rem; }
     .formula-grid, .scheda-formula { grid-template-columns: 1fr 1fr; }
     .totale-box, .scheda-meta { grid-template-columns: 1fr; }
+    /* Scheda: logo (~200 px) + farmacia + "Scheda n." su una riga non stanno
+       nei ~250 px utili: il titolo usciva dal riquadro. Qui si va a capo. */
+    #scheda-preview { padding: 1rem; overflow-wrap: anywhere; }
+    .scheda-header { flex-wrap: wrap; }
+    .scheda-farmacia { flex-wrap: wrap; min-width: 0; }
+    .scheda-logo { height: 40px; max-width: 100%; }
+    .scheda-title { text-align: left; }
+    .scheda-firma { grid-template-columns: 1fr; gap: 1rem; }
     .nav-btn { padding: 6px 8px; font-size: 12px; }
     /* Header (logo + 7 voci nav + azioni + badge versione) è un'unica riga
        flex senza wrap: su schermi stretti trabocca a destra e taglia fuori
