@@ -6129,10 +6129,38 @@ function aiAddSys(text) {
   wrap.scrollTop = wrap.scrollHeight;
 }
 
+// Risposta della chat: Gemini se c'è la sua chiave, altrimenti Groq.
+// Restituisce { reply } oppure { errore } (testo da mostrare in chat).
+async function aiRisposta(key) {
+  if (geminiGetKey()) {
+    try {
+      const r = await geminiGenera({
+        sistema: aiGetSystemPrompt(),
+        messaggi: aiHistory.map(m => ({ ruolo: m.role === 'assistant' ? 'model' : 'user', testo: m.content })),
+        temperatura: 0.3,
+      });
+      return { reply: r.testo };
+    } catch (e) { return { errore: 'Errore Gemini: ' + e.message }; }
+  }
+  const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+    body: JSON.stringify({
+      model: AI_MODELS.text,
+      messages: [{ role: 'system', content: aiGetSystemPrompt() }].concat(aiHistory),
+      temperature: 0.3,
+      max_tokens: 800
+    })
+  });
+  const data = await resp.json();
+  if (data.error) return { errore: 'Errore API: ' + data.error.message };
+  return { reply: data.choices[0].message.content };
+}
+
 async function aiChiama(userMsg) {
   const key = aiGetKey();
-  if (!key || key.indexOf('gsk_') !== 0) {
-    aiAddSys('Inserisci una chiave Groq valida (gsk_...) nel campo in fondo pagina.');
+  if (!geminiGetKey() && (!key || key.indexOf('gsk_') !== 0)) {
+    aiAddSys('Inserisci una chiave Gemini o Groq (gsk_...) nei campi in fondo pagina.');
     return;
   }
   aiHistory.push({ role: 'user', content: userMsg });
@@ -6150,23 +6178,13 @@ async function aiChiama(userMsg) {
   wrap.scrollTop = wrap.scrollHeight;
 
   try {
-    const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-      body: JSON.stringify({
-        model: AI_MODELS.text,
-        messages: [{ role: 'system', content: aiGetSystemPrompt() }].concat(aiHistory),
-        temperature: 0.3,
-        max_tokens: 800
-      })
-    });
-    const data = await resp.json();
+    const risp = await aiRisposta(key);
     typing.remove();
-    if (data.error) {
-      aiAddSys('Errore API: ' + data.error.message);
+    if (risp.errore) {
+      aiAddSys(risp.errore);
       aiHistory.pop();
     } else {
-      const reply = data.choices[0].message.content;
+      const reply = risp.reply;
       aiHistory.push({ role: 'assistant', content: reply });
       aiAddMsg('assistant', reply);
       // Prova a parsare la formula e mostrare card importazione
@@ -7246,7 +7264,7 @@ function azzeraRicetta() {
 // IMPORT RICETTA via AI (foto/testo) — riempie tipoPrep + liberaRighe
 // ═══════════════════════════════════════════
 //
-// Provider configurabile: oggi Groq (riusa gal_groq_key); i modelli vengono da
+// Gemini se c'è la sua chiave (ricettaCallGemini), altrimenti Groq (gal_groq_key); modelli Groq da
 // AI_MODELS (vedi sezione FORMULARIO AI) — non hardcodarli di nuovo qui.
 const RICETTA_AI_CONFIG = {
   endpoint:    'https://api.groq.com/openai/v1/chat/completions',
@@ -7307,10 +7325,13 @@ function ricettaStatus(msg, color) {
   el.style.border = '1px solid ' + (color === 'err' ? 'var(--danger-border)' : color === 'ok' ? 'var(--accent-border)' : 'var(--warn-border)');
 }
 
+// Chiave Gemini se c'è (servizio principale), altrimenti quella Groq.
 function ricettaGetKey() {
+  const g = geminiGetKey();
+  if (g) return g;
   const k = localStorage.getItem(RICETTA_AI_CONFIG.keyName) || '';
   if (!k || (RICETTA_AI_CONFIG.keyPrefix && k.indexOf(RICETTA_AI_CONFIG.keyPrefix) !== 0)) {
-    ricettaStatus('⚠ Inserisci la chiave AI in Formulario AI prima di importare ricette.', 'err');
+    ricettaStatus('⚠ Inserisci la chiave Gemini (o Groq) in Formulario AI prima di importare ricette.', 'err');
     return null;
   }
   return k;
@@ -7374,10 +7395,13 @@ async function ricettaDaTesto() {
   await ricettaCallAI(content, RICETTA_AI_CONFIG.modelText);
 }
 
-// Chiamata generica al provider AI. content può essere stringa (testo) o array (multimodale).
+// Chiamata generica al provider AI. content può essere stringa (testo) o array
+// (multimodale, formato OpenAI/Groq). Con la chiave Gemini va a Gemini, e
+// "model" (Groq) non conta.
 async function ricettaCallAI(content, model) {
   const key = ricettaGetKey();
   if (!key) return;
+  if (geminiGetKey()) return ricettaCallGemini(content);
   try {
     const resp = await fetch(RICETTA_AI_CONFIG.endpoint, {
       method: 'POST',
@@ -7411,6 +7435,27 @@ async function ricettaCallAI(content, model) {
   } catch(e) {
     ricettaStatus('⚠ Errore rete: ' + e.message, 'err');
   }
+}
+
+async function ricettaCallGemini(content) {
+  const parti = Array.isArray(content) ? content : [{ type: 'text', text: content }];
+  const testo = parti.filter(c => c.type === 'text').map(c => c.text).join('\n\n');
+  const img = parti.find(c => c.type === 'image_url');
+  let r;
+  try {
+    r = await geminiGenera({
+      messaggi: [{ ruolo: 'user', testo, immagine: img ? img.image_url.url : null }],
+      json: true, temperatura: 0.1,
+    });
+  } catch (e) {
+    ricettaStatus('⚠ Errore Gemini: ' + e.message, 'err');
+    return;
+  }
+  let json;
+  try { json = JSON.parse(r.testo.replace(/```json|```/g, '').trim()); }
+  catch { ricettaStatus('⚠ Risposta AI non valida (JSON malformato).', 'err'); return; }
+  if (json.errore) { ricettaStatus('⚠ AI: ' + json.errore, 'err'); return; }
+  ricettaApplicaJson(json);
 }
 
 // Applica il JSON decodificato sui campi dell'app: tipoPrep, liberaRighe, nomePA,
