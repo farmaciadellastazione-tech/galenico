@@ -44,7 +44,9 @@ function makeEl(id) {
   return el;
 }
 
-export function buildApp() {
+// opts.search: query string della pagina (es. '?demo=1'); opts.ls: chiavi
+// localStorage già presenti prima dell'avvio dello script.
+export function buildApp(opts = {}) {
   const pricingSrc = readFileSync(join(ROOT, 'pricing.js'), 'utf8');
   const re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
   let m, inline = '';
@@ -57,7 +59,7 @@ export function buildApp() {
 
   const store = new Map();
   const byId = (id) => { if(!store.has(id)) store.set(id, makeEl(id)); return store.get(id); };
-  const lsMap = new Map();
+  const lsMap = new Map(Object.entries(opts.ls || {}));
   const ctx = {};
   ctx.globalThis = ctx; ctx.window = ctx; ctx.self = ctx;
   // "Oggi" fisso per la logica delle scadenze dei lotti (statoScadenzaLotto):
@@ -72,7 +74,7 @@ export function buildApp() {
   ctx.localStorage = { getItem:(k)=>lsMap.has(k)?lsMap.get(k):null, setItem:(k,v)=>lsMap.set(k,String(v)), removeItem:(k)=>lsMap.delete(k), clear:()=>lsMap.clear() };
   ctx.console = console; ctx.setTimeout = (fn) => { fn(); return 0; }; ctx.clearTimeout = () => {}; ctx.requestAnimationFrame = () => 0;
   ctx.fetch = async () => ({ ok:false, status:0, json: async()=>({}), text: async()=>'' });
-  ctx.location = { hash:'', href:'', search:'' };
+  ctx.location = { hash:'', href:'', search: opts.search || '' };
   ctx.navigator = { language:'it', clipboard:{ writeText: async()=>{} } };
   ctx.alert = () => {}; ctx.confirm = () => true; ctx.prompt = () => null;
   ctx.matchMedia = () => ({ matches:false, addListener(){}, removeListener(){}, addEventListener(){} });

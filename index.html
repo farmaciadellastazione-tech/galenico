@@ -1099,7 +1099,7 @@
 <!-- FORMULARIO AI -->
 <div class="page" id="page-formulario">
   <h1>Formulario AI</h1>
-  <p class="subtitle">Assistente galenico — Groq gpt-oss-120b · solo farmacopea e preparazioni magistrali</p>
+  <p class="subtitle">Assistente galenico — <span id="ai-servizio">Groq gpt-oss-120b</span> · solo farmacopea e preparazioni magistrali</p>
 
   <div class="card">
     <div class="card-title">Nuova preparazione</div>
@@ -1193,6 +1193,19 @@
     <div class="ai-actions">
       <button class="btn-add" style="font-size:12px;padding:5px 14px" onclick="aiEsportaScheda()">→ Usa in Scheda</button>
       <button style="font-family:var(--sans);font-size:12px;padding:5px 12px;background:none;border:1px solid var(--border-strong);color:var(--text-muted);border-radius:var(--radius);cursor:pointer" onclick="aiReset()">↺ Nuova conversazione</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Chiave API Gemini (Google)</div>
+    <div class="ai-key-row">
+      <input type="text" id="ai-gemini-key" placeholder="AIza..." autocomplete="off" spellcheck="false">
+      <button onclick="aiSalvaGeminiKey()">✓ Salva</button>
+      <button onclick="aiMostraGeminiKey()" style="background:var(--text-muted)">👁</button>
+    </div>
+    <div id="ai-gemini-key-status" style="font-size:11px;font-family:var(--mono);color:var(--text-faint);margin-top:4px"></div>
+    <div style="font-size:11px;color:var(--text-faint);font-family:var(--mono)">
+      Se c'è, chat e lettura ricette usano Gemini; altrimenti Groq. Chiave su <a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--accent)">aistudio.google.com</a> (usa un progetto a pagamento: le ricette contengono dati del paziente) — salvata in localStorage. Lascia vuoto e salva per toglierla.
     </div>
   </div>
 
@@ -5682,6 +5695,77 @@ const AI_MODELS = {
   vision: 'qwen/qwen3.8-27b', // qwen3.6-27b dismesso da Groq (dic 2026)
 };
 
+// ── Gemini (Google): servizio AI principale quando c'è la sua chiave ──
+// Chat del Formulario e import ricetta usano Gemini se c'è la chiave, altrimenti
+// Groq come prima (chiave gratuita, per chi non ha Gemini). Stessa fila di
+// modelli di Verifica ricetta: se uno è sovraccarico/limitato/ritirato si
+// passa al successivo, così il ritiro di un modello non blocca l'app.
+const GEMINI_KEY_LS = 'gal_gemini_key';
+// Verifica ricetta gira sullo stesso sito (stesso localStorage) e salva qui la
+// sua chiave: se c'è, non serve reinserirla. Mai in demo (chiave del titolare).
+const GEMINI_KEY_VERIFICA = 'gemini-api-key';
+const GEMINI_MODELLI = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
+const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
+
+function geminiGetKey() {
+  let k = '';
+  try {
+    k = (localStorage.getItem(GEMINI_KEY_LS) || '').trim();
+    if (!k && !DEMO_MODE) k = (localStorage.getItem(GEMINI_KEY_VERIFICA) || '').trim();
+  } catch (e) { k = ''; }
+  return k;
+}
+
+// opzioni: { sistema, messaggi: [{ruolo:'user'|'model', testo, immagine?}],
+// json, temperatura, maxToken }. Restituisce { testo, modello } o lancia Error.
+async function geminiGenera(o) {
+  const key = geminiGetKey();
+  if (!key) throw new Error('chiave Gemini mancante');
+  const contents = (o.messaggi || []).map(m => {
+    const parts = [];
+    if (m.testo) parts.push({ text: m.testo });
+    const img = m.immagine && /^data:([^;,]+);base64,(.*)$/.exec(m.immagine);
+    if (img) parts.push({ inlineData: { mimeType: img[1], data: img[2] } });
+    return { role: m.ruolo === 'model' ? 'model' : 'user', parts };
+  });
+  const body = {
+    contents,
+    generationConfig: {
+      temperature: o.temperatura != null ? o.temperatura : 0.1,
+      // I modelli 2.5+ "pensano" prima di rispondere e il pensiero consuma gli
+      // stessi token: tetto al pensiero, margine ampio per la risposta.
+      maxOutputTokens: o.maxToken || 8000,
+      thinkingConfig: { thinkingBudget: 2000 },
+    },
+  };
+  if (o.sistema) body.systemInstruction = { parts: [{ text: o.sistema }] };
+  if (o.json) body.generationConfig.responseMimeType = 'application/json';
+  const payload = JSON.stringify(body);
+
+  let res, data, modello, errore = '';
+  for (modello of GEMINI_MODELLI) {
+    // Chiave nell'intestazione, non nel link (non finisce in log/cronologia).
+    res = await fetch(GEMINI_ENDPOINT + modello + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: payload,
+    });
+    data = await res.json().catch(() => ({}));
+    if (res.ok) break;
+    errore = (data && data.error && data.error.message) || ('HTTP ' + res.status);
+    // 429/5xx: sovraccarico o limite; 404: modello ritirato → prova il successivo.
+    if (!(res.status === 429 || res.status === 404 || res.status >= 500)) break;
+  }
+  if (!res.ok) throw new Error(errore);
+  const cand = data.candidates && data.candidates[0];
+  const testo = ((cand && cand.content && cand.content.parts) || [])
+    .filter(p => !p.thought).map(p => p.text || '').join('');
+  if (cand && cand.finishReason === 'MAX_TOKENS') throw new Error('risposta troncata (troppo lunga), riprova');
+  if (cand && cand.finishReason === 'SAFETY') throw new Error('risposta bloccata dai filtri di Google');
+  if (!testo) throw new Error('risposta vuota da Gemini');
+  return { testo, modello };
+}
+
 function aiGetSystemPrompt() {
   const inv = typeof invLoadMerged === 'function' ? invLoadMerged() : [];
   const invTxt = inv.length > 0
@@ -5966,7 +6050,41 @@ function aiCaricaKey() {
     document.getElementById('ai-key-status').innerHTML =
       '<span style="color:var(--accent)">✓ Chiave caricata — ' + k.substring(0,8) + '...</span>';
   }
+  aiCaricaGeminiKey();
   return k;
+}
+
+// Campo e stato della chiave Gemini + nome del servizio nel sottotitolo.
+function aiCaricaGeminiKey() {
+  const k = geminiGetKey();
+  const propria = (localStorage.getItem(GEMINI_KEY_LS) || '').trim();
+  const el = document.getElementById('ai-gemini-key');
+  const st = document.getElementById('ai-gemini-key-status');
+  if (el) el.value = propria;
+  if (st) st.innerHTML = !k ? ''
+    : '<span style="color:var(--accent)">✓ ' + (propria ? 'Chiave caricata' : 'Chiave presa da Verifica ricetta')
+      + ' — ' + escHtml(k.substring(0, 8)) + '...</span>';
+  const sv = document.getElementById('ai-servizio');
+  if (sv) sv.textContent = k ? 'Gemini (Google)' : 'Groq gpt-oss-120b';
+}
+
+function aiSalvaGeminiKey() {
+  const el = document.getElementById('ai-gemini-key');
+  const k = (el.value || '').trim();
+  if (k) localStorage.setItem(GEMINI_KEY_LS, k);
+  else localStorage.removeItem(GEMINI_KEY_LS);
+  aiCaricaGeminiKey();
+  const st = document.getElementById('ai-gemini-key-status');
+  if (!st) return;
+  if (!k) st.innerHTML = geminiGetKey() ? st.innerHTML
+    : '<span style="color:var(--text-faint)">Chiave Gemini tolta: si usa Groq</span>';
+  else if (k.indexOf('AIza') !== 0)
+    st.innerHTML = '<span style="color:var(--warn)">⚠ Salvata, ma le chiavi Gemini di solito iniziano con AIza: controlla</span>';
+}
+
+function aiMostraGeminiKey() {
+  const el = document.getElementById('ai-gemini-key');
+  el.type = el.type === 'password' ? 'text' : 'password';
 }
 
 function aiSalvaKey() {
