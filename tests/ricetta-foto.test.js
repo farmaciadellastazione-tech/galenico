@@ -42,3 +42,38 @@ describe('import ricetta da foto', () => {
     expect(img.image_url.url).toMatch(/^data:image\//);
   });
 });
+
+// Le foto del cellulare (3+ MB, 4000 px) si rimpiccioliscono prima dell'invio:
+// lato lungo al massimo 2000 px, proporzioni mantenute, mai ingrandite.
+describe('foto ridotta prima dell\'invio', () => {
+  it('lato lungo portato a 2000 px mantenendo le proporzioni', () => {
+    expect({ ...app.ctx.ricettaDimensioniFoto(4032, 3024) }).toEqual({ w: 2000, h: 1500 });
+    expect({ ...app.ctx.ricettaDimensioniFoto(3024, 4032) }).toEqual({ w: 1500, h: 2000 });
+  });
+
+  it('foto già piccole restano come sono', () => {
+    expect({ ...app.ctx.ricettaDimensioniFoto(1200, 900) }).toEqual({ w: 1200, h: 900 });
+  });
+
+  it('se il browser non sa ridurre la foto, invia l\'originale', async () => {
+    // Nel vm non c'è createImageBitmap/canvas: deve ripiegare sul file intero.
+    await app.ctx.ricettaDaFoto({ type: 'image/jpeg', size: 4 });
+    const img = richieste[0].body.messages[0].content.find(c => c.type === 'image_url');
+    expect(img.image_url.url).toBe('data:image/jpeg;base64,AAAA');
+  });
+
+  it('con createImageBitmap e canvas invia il JPEG ridotto', async () => {
+    let disegno;
+    app.ctx.createImageBitmap = async () => ({ width: 4032, height: 3024, close() {} });
+    const origCreate = app.ctx.document.createElement;
+    app.ctx.document.createElement = (t) => t !== 'canvas' ? origCreate(t) : {
+      width: 0, height: 0,
+      getContext() { const c = this; return { drawImage(_b, x, y, w, h) { disegno = { w, h, cw: c.width, ch: c.height }; } }; },
+      toDataURL(tipo, q) { return 'data:' + tipo + ';q=' + q + ';base64,RIDOTTA'; },
+    };
+    await app.ctx.ricettaDaFoto({ type: 'image/jpeg', size: 4 });
+    expect(disegno).toEqual({ w: 2000, h: 1500, cw: 2000, ch: 1500 });
+    const img = richieste[0].body.messages[0].content.find(c => c.type === 'image_url');
+    expect(img.image_url.url).toMatch(/^data:image\/jpeg;q=0\.\d+;base64,RIDOTTA$/);
+  });
+});

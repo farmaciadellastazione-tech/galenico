@@ -7198,18 +7198,45 @@ function ricettaGetKey() {
   return k;
 }
 
-// File foto → base64 data URL → invio a modello vision.
+// Foto del cellulare (3+ MB, ~4000 px): lato lungo ridotto a 2000 px, che
+// basta a leggere la scrittura e rende l'invio più veloce e lontano dal limite
+// di Groq. Mai ingrandita.
+const RICETTA_FOTO_LATO_MAX = 2000;
+function ricettaDimensioniFoto(w, h) {
+  const s = Math.min(1, RICETTA_FOTO_LATO_MAX / Math.max(w, h));
+  return { w: Math.round(w * s), h: Math.round(h * s) };
+}
+
+// File → data URL JPEG ridotto. Se il browser non sa farlo (niente
+// createImageBitmap/canvas, formato non decodificabile) usa il file intero.
+async function ricettaFotoDataUrl(file) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const d = ricettaDimensioniFoto(bmp.width, bmp.height);
+      const cv = document.createElement('canvas');
+      cv.width = d.w; cv.height = d.h;
+      cv.getContext('2d').drawImage(bmp, 0, 0, d.w, d.h);
+      if (bmp.close) bmp.close();
+      const url = cv.toDataURL('image/jpeg', 0.85);
+      if (/^data:image\/jpeg/.test(url)) return url;
+    } catch (e) { /* ripiego sul file intero */ }
+  }
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = e => resolve(e.target.result);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+// File foto → data URL (ridotto) → invio a modello vision.
 async function ricettaDaFoto(file) {
   if (!file) return;
   if (!ricettaGetKey()) return;
   ricettaStatus('⟳ Lettura foto e analisi AI in corso...', '');
   try {
-    const dataUrl = await new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = e => resolve(e.target.result);
-      r.onerror = reject;
-      r.readAsDataURL(file);
-    });
+    const dataUrl = await ricettaFotoDataUrl(file);
     const content = [
       { type: 'text', text: RICETTA_PROMPT },
       { type: 'image_url', image_url: { url: dataUrl } }
